@@ -48,6 +48,11 @@ struct global_state {
     /* globally-visible options (read-only after init) */
     struct rts_options options;
 
+    /* Captured before any worker is pinned. Shared by worker startup only. */
+    int *affinity_cpus;
+    unsigned affinity_count;
+    unsigned affinity_mode; /* 0: inherit, 1: index, 2: explicit shared mask */
+
     unsigned int nworkers; /* size of next 4 arrays */
     struct worker_args *worker_args;
     struct __cilkrts_worker **workers;

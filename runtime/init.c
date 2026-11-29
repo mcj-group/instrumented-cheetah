@@ -5,6 +5,7 @@
 #include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <errno.h>
 
 #include <pthread.h>
 #ifdef DEBUG
@@ -36,6 +37,89 @@ typedef cpuset_t cpu_set_t;
 #endif
 
 extern local_state default_worker_local_state;
+
+/* BENCH_CPU_MASK takes precedence over opt-in BENCH_PINNING=index.
+ * CPU IDs come from the inherited allowed set, not the machine CPU count. */
+static void worker_affinity_init(global_state *g) {
+    const char *policy = getenv("BENCH_PINNING");
+    const char *mask = getenv("BENCH_CPU_MASK");
+    g->affinity_cpus = NULL;
+    g->affinity_count = 0;
+    g->affinity_mode = 0;
+    if (policy && *policy && strcmp(policy, "none") && strcmp(policy, "index"))
+        cilkrts_bug(NULL, "BENCH_PINNING must be none or index");
+    if (mask && *mask)
+        g->affinity_mode = 2;
+    else if (policy && !strcmp(policy, "index"))
+        g->affinity_mode = 1;
+    if (!g->affinity_mode)
+        return;
+#ifdef __linux__
+    cpu_set_t allowed, selected;
+    int err = pthread_getaffinity_np(pthread_self(), sizeof(allowed), &allowed);
+    if (err)
+        cilkrts_bug(NULL, "Cannot read worker affinity: %s", strerror(err));
+    selected = allowed;
+    if (g->affinity_mode == 2) {
+        CPU_ZERO(&selected);
+        const char *p = mask;
+        while (*p) {
+            char *end;
+            errno = 0;
+            long first = strtol(p, &end, 10);
+            if (p == end || errno || first < 0 || first >= CPU_SETSIZE)
+                cilkrts_bug(NULL, "Invalid BENCH_CPU_MASK: %s", mask);
+            long last = first;
+            if (*end == '-') {
+                p = end + 1;
+                errno = 0;
+                last = strtol(p, &end, 10);
+                if (p == end || errno || last < first || last >= CPU_SETSIZE)
+                    cilkrts_bug(NULL, "Invalid BENCH_CPU_MASK: %s", mask);
+            }
+            for (long cpu = first; cpu <= last; ++cpu) {
+                if (!CPU_ISSET(cpu, &allowed))
+                    cilkrts_bug(NULL, "BENCH_CPU_MASK CPU %ld is outside inherited affinity", cpu);
+                CPU_SET(cpu, &selected);
+            }
+            if (!*end)
+                break;
+            if (*end != ',' || !end[1])
+                cilkrts_bug(NULL, "Invalid BENCH_CPU_MASK: %s", mask);
+            p = end + 1;
+        }
+    }
+    g->affinity_count = CPU_COUNT(&selected);
+    if (!g->affinity_count)
+        cilkrts_bug(NULL, "Worker affinity mask is empty");
+    g->affinity_cpus = malloc(g->affinity_count * sizeof(int));
+    if (!g->affinity_cpus)
+        cilkrts_bug(NULL, "Cannot allocate worker affinity map");
+    unsigned index = 0;
+    for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu)
+        if (CPU_ISSET(cpu, &selected))
+            g->affinity_cpus[index++] = cpu;
+#else
+    cilkrts_bug(NULL, "BENCH_PINNING and BENCH_CPU_MASK require Linux");
+#endif
+}
+
+static void worker_affinity_apply(global_state *g, worker_id id) {
+    if (!g->affinity_mode)
+        return;
+#ifdef __linux__
+    cpu_set_t selected;
+    CPU_ZERO(&selected);
+    if (g->affinity_mode == 1)
+        CPU_SET(g->affinity_cpus[id % g->affinity_count], &selected);
+    else
+        for (unsigned i = 0; i < g->affinity_count; ++i)
+            CPU_SET(g->affinity_cpus[i], &selected);
+    int err = pthread_setaffinity_np(pthread_self(), sizeof(selected), &selected);
+    if (err)
+        cilkrts_bug(NULL, "Cannot set affinity for worker %u: %s", id, strerror(err));
+#endif
+}
 
 static local_state *worker_local_init(local_state *l, global_state *g) {
     l->shadow_stack = (__cilkrts_stack_frame **)calloc(
@@ -94,6 +178,7 @@ static void workers_init(global_state *g) {
 
 __cilkrts_worker *__cilkrts_init_tls_worker(worker_id i, global_state *g) {
     cilkrts_alert(BOOT, "(workers_init) Initializing worker %u", i);
+    worker_affinity_apply(g, i);
     __cilkrts_worker *w;
     if (i == 0) {
         // Use default_worker structure for worker 0.
@@ -376,6 +461,7 @@ static void threads_init(global_state *g) {
 global_state *__cilkrts_startup(int argc, char *argv[]) {
     cilkrts_alert(BOOT, "(__cilkrts_startup) argc %d", argc);
     global_state *g = global_state_init(argc, argv);
+    worker_affinity_init(g);
     workers_init(g);
     deques_init(g);
 
@@ -677,6 +763,7 @@ static void global_state_deinit(global_state *g) {
     g->index_to_worker = NULL;
     free(g->worker_to_index);
     g->worker_to_index = NULL;
+    free(g->affinity_cpus);
     free(g);
 }
 
