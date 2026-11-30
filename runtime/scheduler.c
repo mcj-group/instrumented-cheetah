@@ -1591,6 +1591,9 @@ void worker_scheduler(__cilkrts_worker *w, history_t *const history) {
                 //   S, which seems to work better than a linear increase in
                 //   practice.
 #ifndef __APPLE__
+                // The sleep handler has stopped its timer. Remain idle during
+                // backoff until the next search or scheduling transition.
+                CILK_START_TIMING(w, INTERVAL_IDLE);
 #ifndef __aarch64__
                 uint64_t stop = 450 * ATTEMPTS;
                 if (fails > stealable)
