@@ -105,19 +105,38 @@ static void worker_affinity_init(global_state *g) {
 }
 
 static void worker_affinity_apply(global_state *g, worker_id id) {
-    if (!g->affinity_mode)
-        return;
 #ifdef __linux__
-    cpu_set_t selected;
-    CPU_ZERO(&selected);
-    if (g->affinity_mode == 1)
-        CPU_SET(g->affinity_cpus[id % g->affinity_count], &selected);
-    else
-        for (unsigned i = 0; i < g->affinity_count; ++i)
-            CPU_SET(g->affinity_cpus[i], &selected);
-    int err = pthread_setaffinity_np(pthread_self(), sizeof(selected), &selected);
-    if (err)
-        cilkrts_bug(NULL, "Cannot set affinity for worker %u: %s", id, strerror(err));
+    if (g->affinity_mode) {
+        cpu_set_t selected;
+        CPU_ZERO(&selected);
+        if (g->affinity_mode == 1)
+            CPU_SET(g->affinity_cpus[id % g->affinity_count], &selected);
+        else
+            for (unsigned i = 0; i < g->affinity_count; ++i)
+                CPU_SET(g->affinity_cpus[i], &selected);
+        int err = pthread_setaffinity_np(pthread_self(), sizeof(selected), &selected);
+        if (err)
+            cilkrts_bug(NULL, "Cannot set affinity for worker %u: %s", id, strerror(err));
+    }
+    const char *log = getenv("BENCH_AFFINITY_LOG");
+    if (log && !strcmp(log, "1")) {
+        // Read back the effective mask, rather than reporting the requested CPU.
+        cpu_set_t actual;
+        int err = pthread_getaffinity_np(pthread_self(), sizeof(actual), &actual);
+        if (err)
+            cilkrts_bug(NULL, "Cannot read affinity for worker %u: %s", id, strerror(err));
+        flockfile(stderr);
+        fprintf(stderr, "[worker-affinity] runtime=cheetah worker=%u cpus=[", id);
+        const char *separator = "";
+        for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
+            if (CPU_ISSET(cpu, &actual)) {
+                fprintf(stderr, "%s%d", separator, cpu);
+                separator = ",";
+            }
+        }
+        fprintf(stderr, "]\n");
+        funlockfile(stderr);
+    }
 #endif
 }
 
