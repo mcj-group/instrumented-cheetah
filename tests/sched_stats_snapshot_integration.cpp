@@ -42,8 +42,22 @@ static Snapshot *capture() {
         uint64_t total = 0;
         for (auto time : w.times_ns) total += time;
         assert(total == w.observed_ns);
+        if (i == 0) assert(w.active);
+        else assert(w.times_ns[CILK_STATS_SERIAL_WORK] == 0);
     }
     return s;
+}
+
+// Use a delay of known duration to test elapsed time outside Cilk regions.
+static void check_serial_window() {
+    __cilkrts_sched_stats_free_snapshot(capture());
+    usleep(10000);
+    Snapshot *s = capture();
+    const auto &main = s->pools[0].workers[0];
+    assert(main.times_ns[CILK_STATS_SERIAL_WORK] >= 10000000);
+    assert(main.times_ns[CILK_STATS_SERIAL_WORK] == main.observed_ns);
+    assert(main.counts[CILK_STATS_SERIAL_WORK] == 1);
+    __cilkrts_sched_stats_free_snapshot(s);
 }
 
 int main(int argc, char **argv) {
@@ -60,6 +74,14 @@ int main(int argc, char **argv) {
         assert(setenv("CHEETAH_STATS_DIR", "must-not-be-used", 1) == 0);
     }
     if (mode == "no-work") return 0;
+    if (mode == "serial") {
+        check_serial_window(); // before the pool has started any thieves
+        for (int i = 0; i < 3; ++i) {
+            assert(fib(problem_size) == 6765);
+            check_serial_window();
+        }
+        return 0;
+    }
     assert(fib(problem_size) == 6765); // excluded setup/warmup
     if (mode == "exit-only") {
         return 0;

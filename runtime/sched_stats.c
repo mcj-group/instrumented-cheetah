@@ -492,7 +492,7 @@ int __cilkrts_sched_stats_record_snapshots(const snapshots *s, const char *id) {
 
 static const char *names[CAT_COUNT] = {
     "working", "scheduling", "idling", "sleep", "sleep_uncilk",
-    "cilkify_enter", "cilkify_exit", "pending_search"
+    "cilkify_enter", "cilkify_exit", "pending_search", "serial_work"
 };
 
 static void json_string(FILE *fp, const char *s) {

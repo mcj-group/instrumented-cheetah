@@ -498,6 +498,8 @@ global_state *__cilkrts_startup(int argc, char *argv[]) {
 // Global constructor for starting up the default cilkrts.
 __attribute__((constructor)) void __default_cilkrts_startup() {
     default_cilkrts = __cilkrts_startup(0, NULL);
+    // The main thread can do work before the first Cilk region, or without one.
+    CILK_START_TIMING(default_cilkrts->workers[0], INTERVAL_SERIAL_WORK);
 
     for (unsigned i = 0; i < cilkrts_callbacks.last_init; ++i)
         cilkrts_callbacks.init[i]();
@@ -574,6 +576,8 @@ static inline __attribute__((noinline)) void boss_wait_helper(void) {
     // original value on the Cilkifying thread's stack.
 
     CILK_BOSS_STOP_TIMING(g);
+    // A different worker finished the region. Resume only after the boss wait.
+    CILK_START_TIMING(g->workers[0], INTERVAL_SERIAL_WORK);
 
     // Restore the boss's original rsp, so the boss completes the Cilk
     // function on its original stack.
@@ -587,6 +591,7 @@ static inline __attribute__((noinline)) void boss_wait_helper(void) {
 // Cilkifying thread in cilkify().
 void __cilkrts_internal_invoke_cilkified_root(__cilkrts_stack_frame *sf) {
     global_state *g = default_cilkrts;
+    CILK_SWITCH_TIMING(g->workers[0], INTERVAL_SERIAL_WORK, INTERVAL_CILKIFY_ENTER);
 
     // Initialize the boss thread's runtime structures, if necessary.
     static bool boss_initialized = false;
@@ -615,8 +620,6 @@ void __cilkrts_internal_invoke_cilkified_root(__cilkrts_stack_frame *sf) {
         // Initialize worker->ext_stack.
         w->ext_stack = sysdep_get_stack_start(root_closure->ext_fiber);
     }
-    CILK_START_TIMING(w, INTERVAL_CILKIFY_ENTER);
-
     // Mark the root closure as not initialized
     g->root_closure_initialized = false;
 
@@ -728,7 +731,6 @@ void __cilkrts_internal_exit_cilkified_root(global_state *g,
     CILK_ASSERT(__cilkrts_synced(sf));
     sf->flags = 0;
 
-    CILK_STOP_TIMING(w, INTERVAL_CILKIFY_EXIT);
     if (is_boss) {
         // We finished the computation on the boss thread.  No need to jump to
         // the runtime in this case; just return normally.
@@ -736,6 +738,7 @@ void __cilkrts_internal_exit_cilkified_root(global_state *g,
         atomic_store_explicit(&g->cilkified, 0, memory_order_relaxed);
         l->state = WORKER_IDLE;
         __cilkrts_need_to_cilkify = true;
+        CILK_SWITCH_TIMING(w, INTERVAL_CILKIFY_EXIT, INTERVAL_SERIAL_WORK);
 
         // Restore the boss's original rsp, so the boss completes the Cilk
         // function on its original stack.
@@ -745,7 +748,7 @@ void __cilkrts_internal_exit_cilkified_root(global_state *g,
         __builtin_longjmp(sf->ctx, 1);
     } else {
         // done; go back to runtime
-        CILK_START_TIMING(w, INTERVAL_WORK);
+        CILK_SWITCH_TIMING(w, INTERVAL_CILKIFY_EXIT, INTERVAL_WORK);
         longjmp_to_runtime(w);
     }
 }
@@ -889,6 +892,7 @@ CHEETAH_INTERNAL void __cilkrts_shutdown(global_state *g) {
 
 // Global destructor for shutting down the default cilkrts
 __attribute__((destructor)) void __default_cilkrts_shutdown() {
+    CILK_STOP_TIMING(default_cilkrts->workers[0], INTERVAL_SERIAL_WORK);
     __cilkrts_shutdown(default_cilkrts);
     WHEN_SCHED_STATS(cilk_snapshot_write_exit());
 }

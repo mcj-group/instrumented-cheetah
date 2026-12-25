@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 
 
-CATEGORIES = {"working", "scheduling", "idling", "sleep", "sleep_uncilk",
+CATEGORIES = {"working", "serial_work", "scheduling", "idling", "sleep", "sleep_uncilk",
               "cilkify_enter", "cilkify_exit", "pending_search"}
 COUNTERS = ("steals", "repossessions", "reengagement_requests",
             "one_sentinel_requests", "observed_ns")
@@ -54,6 +54,8 @@ def report(directory, *, unit=False):
                 stats = w["stats"]
                 assert set(stats["times_ns"]) == set(stats["counts"]) == CATEGORIES
                 assert sum(stats["times_ns"].values()) == stats["observed_ns"]
+                if w["worker_id"] != 0:
+                    assert stats["times_ns"]["serial_work"] == stats["counts"]["serial_work"] == 0
             for kind in ("times_ns", "counts"):
                 for category in CATEGORIES:
                     assert total[kind][category] == sum(w["stats"][kind][category] for w in s["workers"])
@@ -123,6 +125,15 @@ def main():
             if directory is not None:
                 env["CHEETAH_STATS_DIR"] = str(directory)
             return env
+
+        for workers in (1, 4):
+            case = root / f"serial-{workers}"
+            case.mkdir()
+            env = environment(enabled, case)
+            env["CILK_NWORKERS"] = str(workers)
+            run([binaries["enabled"], "serial"], cwd=case, env=env)
+            report(case)
+        print("PASS: serial work before, between and after Cilk regions at 1 and 4 workers")
 
         for mode in ("normal", "exit-only", "no-work", "directory-change", "disabled"):
             case = root / mode

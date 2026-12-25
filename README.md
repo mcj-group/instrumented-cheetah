@@ -35,6 +35,17 @@ __cilkrts_sched_stats_free_snapshot(s);
 cleanup(); /* untimed; excluded from the recorded computation snapshot */
 ```
 
+Worker 0 records elapsed time outside Cilk regions as `serial_work`, including
+time before the first region and between regions. It resumes when control
+returns to the main thread, after any boss wait. Serial code executed inside
+a Cilk region counts as `working`. Add both fields for total Work. These are
+elapsed times, so a blocking call outside a Cilk region also counts toward
+`serial_work`. Use the snapshot boundaries above to exclude setup and I/O.
+
+The ninth category extends both arrays in the public worker snapshot.
+Rebuild consumers that read this structure and update any fixed-size FFI
+bindings. Older JSON reports lack `serial_work`.
+
 Below are the original README of the Cheetah runtime.
 
 # The OpenCilk runtime system

@@ -17,6 +17,8 @@ enum __cilkrts_sched_stats_category {
     CILK_STATS_CILKIFY_ENTER,
     CILK_STATS_CILKIFY_EXIT,
     CILK_STATS_PENDING_SEARCH,
+    /* Elapsed time on worker 0 outside Cilk regions, excluding boss waits. */
+    CILK_STATS_SERIAL_WORK,
     CILK_STATS_CATEGORY_COUNT
 };
 
