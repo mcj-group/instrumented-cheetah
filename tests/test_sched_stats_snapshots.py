@@ -19,7 +19,8 @@ import tempfile
 
 CATEGORIES = {"working", "serial_work", "scheduling", "idling", "sleep", "sleep_uncilk",
               "cilkify_enter", "cilkify_exit", "pending_search"}
-COUNTERS = ("steals", "repossessions", "reengagement_requests",
+COUNTERS = ("pushes", "self_pops", "failed_self_pops", "failed_steals",
+            "steals", "repossessions", "reengagement_requests",
             "one_sentinel_requests", "observed_ns")
 NAME = re.compile(r"cheetah_stats_(\d{8}_\d{6}_\d{6})\.json$")
 
@@ -63,6 +64,13 @@ def report(directory, *, unit=False):
                 assert total[counter] == sum(w["stats"][counter] for w in s["workers"])
             assert sum(total["times_ns"].values()) == total["observed_ns"]
     return data
+
+
+def check_fib(total):
+    # fib(20) spawns once at each non-leaf node.
+    assert total["pushes"] == 10945, total
+    assert total["self_pops"] + total["failed_self_pops"] == total["pushes"], total
+    assert total["failed_self_pops"] == total["steals"], total
 
 
 def main():
@@ -162,6 +170,7 @@ def main():
                 for i in range(1, 4):
                     s = next(s for s in samples if s["id"].get("value") == f"iteration/{i}")
                     assert s["total"]["times_ns"]["working"] > 0
+                    check_fib(s["total"])
                 assert samples[-1]["total"]["times_ns"]["sleep_uncilk"] >= 20_000_000
             assert not list(other.rglob("*.json"))
         print("PASS: C++ fork/join workload, concurrent recording, exit tail, automatic report, frozen paths, CILK_STATS=0")
@@ -205,6 +214,7 @@ def main():
             assert [s["id"] for s in samples] == [
                 {"kind": "user", "value": "rust-ffi/iteration/1"}, {"kind": "exit"}]
             assert samples[0]["total"]["times_ns"]["working"] > 0
+            check_fib(samples[0]["total"])
             print("PASS: ERI static linking and Rust FFI layout/ownership")
 
 

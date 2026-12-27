@@ -138,6 +138,15 @@ void cilk_snapshot_start(__cilkrts_worker *w, int t) {
     /* Retrying a pending search continues the same interval. Changing states
      * closes the previous interval, including an abandoned pending search. */
     if (r->state != t) {
+        // Only the owner touches the hot counters. All Cilk work returns
+        // through a switch to the scheduler or the region exit before reset.
+        if (r->state == INTERVAL_WORK) {
+            if (add(&r->value.pushes, w->pushes) ||
+                add(&r->value.self_pops, w->self_pops) ||
+                add(&r->value.failed_self_pops, w->failed_self_pops))
+                r->error = EOVERFLOW;
+            w->pushes = w->self_pops = w->failed_self_pops = 0;
+        }
         uint64_t now = tick(&r->error);
         close_interval(r, now, r->state);
         r->state = t;
@@ -157,10 +166,11 @@ void cilk_snapshot_stop(__cilkrts_worker *w, int t) {
     pthread_mutex_unlock(&r->lock);
 }
 
-void cilk_snapshot_search_finish(__cilkrts_worker *w, bool found) {
+void cilk_snapshot_search_finish(__cilkrts_worker *w, bool found, unsigned failed) {
     struct timeline *r = worker_row(w);
     if (!r) return;
     pthread_mutex_lock(&r->lock);
+    if (add(&r->value.failed_steals, failed)) r->error = EOVERFLOW;
     if (r->state == INTERVAL_PENDING_SEARCH) {
         uint64_t now = tick(&r->error);
         // Only the post-reset portion is classified; saved prefixes stay pending.
@@ -408,7 +418,11 @@ static int add_worker(worker_snapshot *a, const worker_snapshot *b) {
         if ((error = add(&a->times_ns[i], b->times_ns[i])) ||
             (error = add(&a->counts[i], b->counts[i]))) return error;
     }
-    if ((error = add(&a->steals, b->steals)) ||
+    if ((error = add(&a->pushes, b->pushes)) ||
+        (error = add(&a->self_pops, b->self_pops)) ||
+        (error = add(&a->failed_self_pops, b->failed_self_pops)) ||
+        (error = add(&a->failed_steals, b->failed_steals)) ||
+        (error = add(&a->steals, b->steals)) ||
         (error = add(&a->repossessions, b->repossessions)) ||
         (error = add(&a->reengagement_requests, b->reengagement_requests)) ||
         (error = add(&a->one_sentinel_requests, b->one_sentinel_requests)) ||
@@ -512,7 +526,10 @@ static void json_metrics(FILE *fp, const worker_snapshot *s) {
     fputs("},\"counts\":{", fp);
     for (int i = 0; i < CAT_COUNT; ++i)
         fprintf(fp, "%s\"%s\":%" PRIu64, i ? "," : "", names[i], s->counts[i]);
-    fprintf(fp, "},\"steals\":%" PRIu64 ",\"repossessions\":%" PRIu64
+    fprintf(fp, "},\"pushes\":%" PRIu64 ",\"self_pops\":%" PRIu64
+            ",\"failed_self_pops\":%" PRIu64 ",\"failed_steals\":%" PRIu64,
+            s->pushes, s->self_pops, s->failed_self_pops, s->failed_steals);
+    fprintf(fp, ",\"steals\":%" PRIu64 ",\"repossessions\":%" PRIu64
             ",\"reengagement_requests\":%" PRIu64 ",\"one_sentinel_requests\":%" PRIu64
             ",\"observed_ns\":%" PRIu64, s->steals, s->repossessions,
             s->reengagement_requests, s->one_sentinel_requests, s->observed_ns);

@@ -582,6 +582,7 @@ void Cilk_exception_handler(__cilkrts_worker *w, char *exn) {
             CILK_ASSERT(Closure_has_children(t) == 0);
             Closure_set_status(t, CLOSURE_RETURNING);
         }
+        WHEN_SCHED_STATS(++w->failed_self_pops);
         w->l->returning = true;
 
         Closure_unlock(self, t);
@@ -1565,7 +1566,8 @@ void worker_scheduler(__cilkrts_worker *w, history_t *const history) {
             if (t) {
                 CILK_ADD_STATS(w, SNAPSHOT_STEALS, 1);
             }
-            CILK_FINISH_SEARCH(w, t != NULL);
+            // The loop decrements attempt only after an unsuccessful probe.
+            CILK_FINISH_SEARCH(w, t != NULL, ATTEMPTS - attempt);
 
             fails = go_to_sleep_maybe(
                 rts, self, nworkers, NAP_THRESHOLD, w, t, fails,

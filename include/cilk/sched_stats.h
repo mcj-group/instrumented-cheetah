@@ -32,6 +32,10 @@ typedef struct __cilkrts_sched_stats_worker_snapshot {
     uint64_t one_sentinel_requests;
     uint64_t observed_ns;
     uint8_t active;
+    /* Lazy task queue publications and child returns. A failed self-pop
+     * means a thief took the continuation. Failed steals count individual
+     * unsuccessful victim probes, including those in successful searches. */
+    uint64_t pushes, self_pops, failed_self_pops, failed_steals;
 } __cilkrts_sched_stats_worker_snapshot;
 
 /* Boss waiting is separate from worker totals. Pending waiting has not yet

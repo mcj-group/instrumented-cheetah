@@ -167,6 +167,7 @@ __cilkrts_detach(__cilkrts_stack_frame *sf, __cilkrts_stack_frame *parent) {
     *tail++ = parent;
     /* Release ordering ensures the two preceding stores are visible. */
     atomic_store_explicit(&w->tail, tail, memory_order_release);
+    WHEN_SCHED_STATS(++w->pushes);
 }
 
 __attribute__((always_inline)) void __cilk_sync(__cilkrts_stack_frame *sf) {
@@ -291,6 +292,8 @@ __cilkrts_leave_frame_helper(__cilkrts_stack_frame *sf,
         // If Cilk_exception_handler returns this thread won the race and can
         // return to the parent function.
     }
+    // A confirmed steal jumps to the scheduler and never reaches here.
+    WHEN_SCHED_STATS(++w->self_pops);
 }
 
 __attribute__((always_inline)) void
@@ -361,6 +364,7 @@ __cilkrts_pause_frame(__cilkrts_stack_frame *sf, __cilkrts_stack_frame *parent,
             // If Cilk_exception_handler returns this thread won
             // the race and can return to the parent function.
         }
+        WHEN_SCHED_STATS(++w->self_pops);
     }
 }
 

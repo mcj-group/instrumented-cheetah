@@ -46,6 +46,13 @@ struct __cilkrts_worker {
     // Limit of the Lazy Task Queue, to detect queue overflow (debug only)
     struct __cilkrts_stack_frame **const ltq_limit;
 
+#if CILK_STATS
+    // Written only by the executing worker. Keep these away from the
+    // head/tail cache lines read by thieves. Flush on leaving Work.
+    uint64_t pushes __attribute__((aligned(CILK_CACHE_LINE)));
+    uint64_t self_pops, failed_self_pops;
+#endif
+
 } __attribute__((aligned(1024))); // This alignment reduces false sharing
                                   // induced by hardware prefetchers on some
                                   // systems, such as Intel CPUs.

@@ -216,6 +216,7 @@ __cilkrts_worker *__cilkrts_init_tls_worker(worker_id i, global_state *g) {
             worker_local_init(mem + sizeof(__cilkrts_worker), g);
     }
     *(worker_id *)(&w->self) = i;
+    WHEN_SCHED_STATS(w->pushes = w->self_pops = w->failed_self_pops = 0);
     w->extension = NULL;
     w->ext_stack = NULL;
     *(struct global_state **)(&w->g) = g;

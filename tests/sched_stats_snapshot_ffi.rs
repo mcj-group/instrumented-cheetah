@@ -11,6 +11,7 @@ struct Worker {
     worker_id: u64, times_ns: [u64; CATEGORIES], counts: [u64; CATEGORIES], steals: u64,
     repossessions: u64, reengagement_requests: u64, one_sentinel_requests: u64,
     observed_ns: u64, active: u8,
+    pushes: u64, self_pops: u64, failed_self_pops: u64, failed_steals: u64,
 }
 #[repr(C)]
 struct Pool { pool_id: u64, worker_count: usize, workers: *mut Worker, boss: Boss }

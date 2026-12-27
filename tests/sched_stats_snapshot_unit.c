@@ -93,12 +93,13 @@ int main(void) {
     save(s, "pending-success");
     monotonic_ns = 150;
     CILK_ADD_STATS(&worker, SNAPSHOT_STEALS, 1);
-    CILK_FINISH_SEARCH(&worker, true);
+    CILK_FINISH_SEARCH(&worker, true, 2);
     s = capture();
     assert(s->pools[0].workers[0].times_ns[CILK_STATS_SCHEDULING] == 20);
     assert(s->pools[0].workers[0].times_ns[CILK_STATS_IDLING] == 0);
     assert(s->pools[0].workers[0].times_ns[CILK_STATS_PENDING_SEARCH] == 0);
     assert(s->pools[0].workers[0].steals == 1);
+    assert(s->pools[0].workers[0].failed_steals == 2);
     save(s, "resolved-success");
 
     monotonic_ns = 160;
@@ -108,10 +109,11 @@ int main(void) {
     assert(s->pools[0].workers[0].times_ns[CILK_STATS_PENDING_SEARCH] == 20);
     save(s, "pending-failure");
     monotonic_ns = 200;
-    CILK_FINISH_SEARCH(&worker, false);
+    CILK_FINISH_SEARCH(&worker, false, 4);
     s = capture();
     assert(s->pools[0].workers[0].times_ns[CILK_STATS_IDLING] == 20);
     assert(s->pools[0].workers[0].times_ns[CILK_STATS_SCHEDULING] == 0);
+    assert(s->pools[0].workers[0].failed_steals == 4);
     save(s, "resolved-failure");
 
     monotonic_ns = 201;
